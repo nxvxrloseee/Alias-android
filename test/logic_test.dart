@@ -50,4 +50,30 @@ void main() {
     expect(got.length, 3);
     expect(['а1', 'б2', 'в3'], contains(s.draw().text));
   });
+
+  test('смена стартовой команды сохраняет равное число ходов в круге', () {
+    final s = AppState();
+    s.words['kids'] = List.generate(30, (i) => 'слово$i');
+    s.settings.categories = {'kids'};
+    s.settings.target = 3;
+    s.newGame();
+    s.setTurn(1); // начинают Совы
+    expect(s.game!.turn, 1);
+    expect(s.game!.roundStart, 1);
+
+    Turn won(int n) => Turn()
+      ..words.addAll(
+        List.generate(n, (i) => TurnWord(WordCard('w$i', 'kids'), true)),
+      );
+
+    // Совы набрали 4 очка, но Лисы ещё не ходили в 1-м круге
+    expect(s.commit(won(4)), false);
+    expect(s.game!.turn, 0);
+    expect(s.game!.round, 1);
+
+    // Лисы ответили 2 слова — круг завершён, у Сов победа 4:2
+    expect(s.commit(won(2)), true);
+    expect(s.game!.scores, [2, 4]);
+    expect(s.leader, 1);
+  });
 }

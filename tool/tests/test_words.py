@@ -17,6 +17,10 @@ class WordTests(unittest.TestCase):
     def test_corrupt_and_non_russian_cards_are_rejected(self):
         for text in ('Minecraft', '123', '', 'два,,слова', 'слово / мусор'):
             self.assertIsNone(module.clean(text))
+        for text in ('Python', 'C++', 'C#', '@Override', 'async/await', '1С'):
+            self.assertEqual(module.clean(text, 'coding'), text)
+        for text in ('123', '', 'два,,слова', 'слово / мусор'):
+            self.assertIsNone(module.clean(text, 'coding'))
 
     def test_sources_match_generated_assets(self):
         module.export(check=True)

@@ -1,7 +1,7 @@
 name: alias_game
 description: "Элиас — игра в объяснение слов для одного телефона."
 publish_to: 'none'
-version: 0.1.2+3
+version: 0.1.3+4
 
 environment:
   sdk: ^3.13.5

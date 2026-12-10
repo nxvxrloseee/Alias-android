@@ -40,6 +40,9 @@ class BoardScreen extends StatelessWidget {
                           target: s.target,
                           highlight: i == g.turn,
                           chip: i == g.turn ? 'ходит' : null,
+                          onTap: g.finished || i == g.turn
+                              ? null
+                              : () => switchTurnFlow(context, targetTeam: i),
                         ),
                         const SizedBox(height: 10),
                       ],
@@ -60,24 +63,43 @@ class BoardScreen extends StatelessWidget {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 18),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          onPressed: () => _finish(context),
-                          icon: const Icon(
-                            Icons.flag_outlined,
-                            color: C.chalkSoft,
-                          ),
-                          label: Text(
-                            'Завершить партию',
-                            style: body(
-                              15,
-                              w: FontWeight.w600,
+                      const SizedBox(height: 14),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          if (!g.finished)
+                            TextButton.icon(
+                              onPressed: () => switchTurnFlow(context),
+                              icon: const Icon(
+                                Icons.swap_horiz_rounded,
+                                color: C.gold,
+                              ),
+                              label: Text(
+                                'Сменить ход',
+                                style: body(
+                                  15,
+                                  w: FontWeight.w600,
+                                  color: C.gold,
+                                ),
+                              ),
+                            ),
+                          TextButton.icon(
+                            onPressed: () => _finish(context),
+                            icon: const Icon(
+                              Icons.flag_outlined,
                               color: C.chalkSoft,
                             ),
+                            label: Text(
+                              'Завершить партию',
+                              style: body(
+                                15,
+                                w: FontWeight.w600,
+                                color: C.chalkSoft,
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ],
                   ),

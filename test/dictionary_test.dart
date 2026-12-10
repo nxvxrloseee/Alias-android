@@ -66,6 +66,8 @@ void main() {
       expect(s.settings.includeAdvanced, false);
       expect(s.totalWords, greaterThan(8000));
       expect(s.advancedWords['kids'], isEmpty);
+      expect(s.countFor({'coding'}), greaterThan(400));
+      expect(s.words['coding'], containsAll(['Python', 'C++', '@Override']));
       s.settings.categories = {'science'};
       s.newGame();
       final expected = s.countFor({'science'});

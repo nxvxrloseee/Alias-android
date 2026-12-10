@@ -1,5 +1,8 @@
 import 'package:alias_game/state.dart';
+import 'package:alias_game/screens/board.dart';
+import 'package:alias_game/screens/home.dart';
 import 'package:alias_game/screens/play.dart';
+import 'package:alias_game/screens/ready.dart';
 import 'package:alias_game/screens/review.dart';
 import 'package:alias_game/screens/categories_screen.dart';
 import 'package:alias_game/screens/win.dart';
@@ -23,7 +26,9 @@ void main() {
     app.game = null;
     app.settings.teams = [Team('Лисы', 0), Team('Совы', 1)];
     app.settings.categories = {'kids'};
+    app.settings.turnMode = TurnMode.timed;
     app.settings.seconds = 10;
+    app.settings.cards = 10;
     app.settings.sharedLast = true;
     app.settings.penalty = true;
     app.words.clear();
@@ -218,6 +223,106 @@ void main() {
     expect(find.text('НИЧЬЯ'), findsOneWidget);
     expect(find.text('ПОБЕДА'), findsNothing);
     expect(app.leaders, [0, 1]);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'cards mode counts stopwatch up, ignores time limit, and finishes on Nth card',
+    (t) async {
+      app.words['kids'] = ['один', 'два', 'три', 'четыре', 'пять', 'шесть'];
+      app.settings.turnMode = TurnMode.cards;
+      app.settings.cards = 5;
+      final watch = TestWatch();
+      await openPlay(t, watch);
+
+      expect(find.text('0:00'), findsOneWidget);
+      expect(find.text('1/5'), findsOneWidget);
+      expect(find.text('КАРТОЧКА 1 ИЗ 5'), findsOneWidget);
+
+      // Even after 95 seconds, turn does NOT end by timer
+      watch.ms = 95000;
+      await t.pump(const Duration(milliseconds: 60));
+      expect(find.text('1:35'), findsOneWidget);
+      expect(find.byType(ReviewScreen), findsNothing);
+
+      for (var i = 0; i < 4; i++) {
+        await t.tap(find.text(i.isEven ? 'Угадано' : 'Пропуск'));
+        await t.pumpAndSettle();
+      }
+      expect(find.text('5/5'), findsOneWidget);
+
+      watch.ms = 102000;
+      await t.tap(find.text('Угадано'));
+      await t.pumpAndSettle();
+
+      expect(find.byType(ReviewScreen), findsOneWidget);
+      expect(find.textContaining('Время: 1:42'), findsOneWidget);
+      expect(app.game!.pending!.turn.words.length, 5);
+      expect(app.game!.pending!.turn.last, isNull);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('custom cards count dialog and mode persist across reload', (
+    t,
+  ) async {
+    await t.pumpWidget(wrap(const HomeScreen()));
+    await t.drag(find.byType(ListView), const Offset(0, -350));
+    await t.pumpAndSettle();
+    await t.tap(find.text('По карточкам'));
+    await t.pumpAndSettle();
+    expect(app.settings.turnMode, TurnMode.cards);
+    expect(find.text('5'), findsOneWidget);
+    expect(find.text('10'), findsOneWidget);
+    expect(find.text('15'), findsOneWidget);
+    expect(find.text('Своё'), findsOneWidget);
+
+    await t.tap(find.text('Своё'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).last, '7');
+    await t.tap(find.text('Готово'));
+    await t.pumpAndSettle();
+    expect(app.settings.cards, 7);
+    expect(find.text('7 карточек'), findsOneWidget);
+
+    final restored = await t.runAsync(() async {
+      final prefs = AppState();
+      await prefs.init();
+      prefs.settings.turnMode = TurnMode.cards;
+      prefs.settings.cards = 7;
+      prefs.save(notify: false);
+      await prefs.flush();
+      final r = AppState();
+      await r.init();
+      return r;
+    });
+    expect(restored!.settings.turnMode, TurnMode.cards);
+    expect(restored.settings.cards, 7);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('team turn can be switched on board and ready screens', (
+    t,
+  ) async {
+    app.newGame();
+    await t.pumpWidget(wrap(const BoardScreen()));
+    expect(app.game!.turn, 0);
+    expect(find.text('Ход: Лисы'), findsOneWidget);
+
+    // Tap other team row directly
+    await t.tap(find.text('Совы'));
+    await t.pumpAndSettle();
+    expect(app.game!.turn, 1);
+    expect(find.text('Ход: Совы'), findsOneWidget);
+
+    // Switch on ReadyScreen too
+    await t.tap(find.text('Ход: Совы'));
+    await t.pumpAndSettle();
+    expect(find.byType(ReadyScreen), findsOneWidget);
+    await t.tap(find.text('Сменить команду'));
+    await t.pumpAndSettle();
+    expect(app.game!.turn, 0);
+    expect(find.text('Лисы'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 }

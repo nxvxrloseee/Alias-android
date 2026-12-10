@@ -14,6 +14,10 @@ ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / 'words_raw'
 OUT = ROOT / 'assets' / 'words'
 CARD_RE = re.compile(r"[А-Яа-яЁё][А-Яа-яЁё '\-,!?]*[А-Яа-яЁё!?]")
+CODING_RE = re.compile(
+    r"(?=.*[А-Яа-яЁёA-Za-z])[@А-Яа-яЁёA-Za-z0-9]"
+    r"[А-Яа-яЁёA-Za-z0-9+#./_\-'(),!? ]*[А-Яа-яЁёA-Za-z0-9+#)!?]"
+)
 
 
 def key(text: str) -> str:
@@ -22,8 +26,9 @@ def key(text: str) -> str:
 
 def clean(line: str, cat: str = '') -> str | None:
     text = re.sub(r'\s+', ' ', line.strip().lstrip('\ufeff'))
-    if (not CARD_RE.fullmatch(text) or len(text) > 60
-            or len(text.split()) > 6 or ',,' in text):
+    pattern = CODING_RE if cat == 'coding' else CARD_RE
+    if (not pattern.fullmatch(text) or len(text) > 60
+            or len(text.split()) > 6 or ',,' in text or ' / ' in text):
         return None
     return text
 

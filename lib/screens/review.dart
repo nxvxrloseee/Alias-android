@@ -24,7 +24,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
     _persist();
   }
 
-  void _persist() => app.checkpoint(TurnProgress(t, null, 0, 'review'));
+  void _persist() => app.checkpoint(
+    TurnProgress(t, null, 0, 'review', elapsedMs: t.elapsedMs ?? 0),
+  );
 
   void _commit() {
     if (_committed) return;
@@ -74,7 +76,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Угадано $okCount из ${t.words.length}',
+                      t.elapsedMs != null
+                          ? 'Угадано $okCount из ${t.words.length} · Время: ${fmtDuration(t.elapsedMs!)}'
+                          : 'Угадано $okCount из ${t.words.length}',
                       style: body(14, color: C.chalkSoft),
                     ),
                     const SizedBox(height: 16),

@@ -32,9 +32,13 @@ class Team {
       Team(j['name'] as String, j['color'] as int);
 }
 
+enum TurnMode { timed, cards }
+
 class Settings {
   List<Team> teams = [Team('Лисы', 0), Team('Совы', 1)];
+  TurnMode turnMode = TurnMode.timed;
   int seconds = 60;
+  int cards = 10;
   int target = 50; // 0 — без лимита, игра до ручного завершения
   Set<String> categories = {...categoryIds};
   bool penalty = true;
@@ -42,9 +46,13 @@ class Settings {
   bool sound = true;
   bool includeAdvanced = false;
 
+  bool get isCardsMode => turnMode == TurnMode.cards;
+
   Map<String, dynamic> toJson() => {
     'teams': teams.map((t) => t.toJson()).toList(),
+    'turnMode': turnMode.name,
     'seconds': seconds,
+    'cards': cards,
     'target': target,
     'categories': categories.toList(),
     'penalty': penalty,
@@ -58,7 +66,9 @@ class Settings {
         ?.map((e) => Team.fromJson(e as Map<String, dynamic>))
         .toList();
     if (t != null && t.length >= 2) teams = t;
+    turnMode = j['turnMode'] == 'cards' ? TurnMode.cards : TurnMode.timed;
     seconds = max(10, j['seconds'] as int? ?? seconds);
+    cards = max(1, j['cards'] as int? ?? cards);
     target = max(0, j['target'] as int? ?? target);
     final cats = (j['categories'] as List?)
         ?.cast<String>()
@@ -93,10 +103,12 @@ class Turn {
   final words = <TurnWord>[];
   WordCard? last;
   int lastTeam = -1; // -1 — никто не угадал последнее слово
+  int? elapsedMs;
   Map<String, dynamic> toJson() => {
     'words': words.map((w) => {'card': w.card.toJson(), 'ok': w.ok}).toList(),
     'last': last?.toJson(),
     'lastTeam': lastTeam,
+    if (elapsedMs != null) 'elapsedMs': elapsedMs,
   };
   factory Turn.fromJson(Map<String, dynamic> j) => Turn()
     ..words.addAll(
@@ -110,7 +122,8 @@ class Turn {
     ..last = j['last'] == null
         ? null
         : WordCard.fromJson(j['last'] as Map<String, dynamic>)
-    ..lastTeam = j['lastTeam'] as int;
+    ..lastTeam = j['lastTeam'] as int
+    ..elapsedMs = j['elapsedMs'] as int?;
   Turn();
 }
 
@@ -120,12 +133,20 @@ class TurnProgress {
   final WordCard? current;
   final int remainingMs;
   final String phase; // play, last, review
-  TurnProgress(this.turn, this.current, this.remainingMs, this.phase);
+  final int elapsedMs;
+  TurnProgress(
+    this.turn,
+    this.current,
+    this.remainingMs,
+    this.phase, {
+    this.elapsedMs = 0,
+  });
   Map<String, dynamic> toJson() => {
     'turn': turn.toJson(),
     'current': current?.toJson(),
     'remainingMs': remainingMs,
     'phase': phase,
+    'elapsedMs': elapsedMs,
   };
   factory TurnProgress.fromJson(Map<String, dynamic> j) => TurnProgress(
     Turn.fromJson(j['turn'] as Map<String, dynamic>),
@@ -134,6 +155,7 @@ class TurnProgress {
         : WordCard.fromJson(j['current'] as Map<String, dynamic>),
     j['remainingMs'] as int,
     j['phase'] as String,
+    elapsedMs: j['elapsedMs'] as int? ?? 0,
   );
 }
 
@@ -141,6 +163,8 @@ class Game {
   List<int> scores;
   int turn = 0;
   int round = 1;
+  int roundStart = 0;
+  int turnsPlayed = 0;
   List<String> used = [];
   TurnProgress? pending;
   bool finished = false;
@@ -151,6 +175,8 @@ class Game {
     'scores': scores,
     'turn': turn,
     'round': round,
+    'roundStart': roundStart,
+    'turnsPlayed': turnsPlayed,
     'used': used,
     'pending': pending?.toJson(),
     'finished': finished,
@@ -159,6 +185,8 @@ class Game {
       Game((j['scores'] as List).cast<int>())
         ..turn = j['turn'] as int
         ..round = j['round'] as int
+        ..roundStart = j['roundStart'] as int? ?? 0
+        ..turnsPlayed = j['turnsPlayed'] as int? ?? 0
         ..used = (j['used'] as List).cast<String>().map(wordKey).toList()
         ..pending = j['pending'] == null
             ? null
@@ -283,6 +311,20 @@ class AppState extends ChangeNotifier {
     save();
   }
 
+  /// Передаёт ход выбранной команде. Если партия только началась (0 ходов),
+  /// эта команда становится началом круга, чтобы у всех было поровну ходов.
+  void setTurn(int teamIndex) {
+    final g = game;
+    if (g == null || g.finished) return;
+    if (teamIndex < 0 || teamIndex >= settings.teams.length) return;
+    g.pending = null;
+    g.turn = teamIndex;
+    if (g.turnsPlayed == 0) {
+      g.roundStart = teamIndex;
+    }
+    save();
+  }
+
   String teamName(int i) {
     final n = settings.teams[i].name.trim();
     return n.isEmpty ? defaultTeamNames[i % defaultTeamNames.length] : n;
@@ -404,15 +446,16 @@ class AppState extends ChangeNotifier {
   /// Записывает итоги хода. Возвращает true, если партия завершилась победой.
   bool commit(Turn t) {
     final g = game!;
+    final n = settings.teams.length;
     g.scores[g.turn] += turnPoints(t);
     if (t.last != null && t.lastTeam >= 0 && t.lastTeam != g.turn) {
       g.scores[t.lastTeam] += 1;
     }
     g.pending = null;
-    g.turn++;
+    g.turnsPlayed++;
+    g.turn = (g.turn + 1) % n;
     var won = false;
-    if (g.turn >= settings.teams.length) {
-      g.turn = 0;
+    if (g.turn == (g.roundStart % n)) {
       final top = g.scores.reduce(max);
       final leaders = g.scores.where((s) => s == top).length;
       if (settings.target > 0 && top >= settings.target && leaders == 1) {

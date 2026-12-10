@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'state.dart';
 import 'theme.dart';
 
 class Pawn extends StatelessWidget {
@@ -142,6 +143,8 @@ class ValueStepper extends StatelessWidget {
   final String Function(int) format;
   final List<int> presets;
   final ValueChanged<int> onChanged;
+  final VoidCallback? onCustom;
+  final String customLabel;
   const ValueStepper({
     super.key,
     required this.value,
@@ -151,6 +154,8 @@ class ValueStepper extends StatelessWidget {
     required this.format,
     required this.presets,
     required this.onChanged,
+    this.onCustom,
+    this.customLabel = 'Своё',
   });
 
   @override
@@ -171,6 +176,13 @@ class ValueStepper extends StatelessWidget {
       ),
       icon: Icon(icon),
     );
+    final valueText = Text(
+      format(value),
+      textAlign: TextAlign.center,
+      style: display(
+        20,
+      ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+    );
     return Panel(
       padding: const EdgeInsets.all(8),
       child: Column(
@@ -179,13 +191,19 @@ class ValueStepper extends StatelessWidget {
             children: [
               round(Icons.remove, -step),
               Expanded(
-                child: Text(
-                  format(value),
-                  textAlign: TextAlign.center,
-                  style: display(20).copyWith(
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
+                child: onCustom == null
+                    ? valueText
+                    : InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          onCustom!();
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: valueText,
+                        ),
+                      ),
               ),
               round(Icons.add, step),
             ],
@@ -204,12 +222,55 @@ class ValueStepper extends StatelessWidget {
                     ),
                   ),
                 ),
+              if (onCustom != null)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: _Chip(
+                      text: customLabel,
+                      selected: !presets.contains(value),
+                      onTap: onCustom!,
+                    ),
+                  ),
+                ),
             ],
           ),
         ],
       ),
     );
   }
+}
+
+class ModeSwitch<T> extends StatelessWidget {
+  final T value;
+  final List<(T, String)> items;
+  final ValueChanged<T> onChanged;
+  const ModeSwitch({
+    super.key,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) => Panel(
+    padding: const EdgeInsets.all(6),
+    child: Row(
+      children: [
+        for (final (itemValue, text) in items)
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: _Chip(
+                text: text,
+                selected: itemValue == value,
+                onTap: () => onChanged(itemValue),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 class _Chip extends StatelessWidget {
@@ -300,6 +361,7 @@ class ScoreRow extends StatelessWidget {
   final int target;
   final bool highlight;
   final String? chip;
+  final VoidCallback? onTap;
   const ScoreRow({
     super.key,
     required this.name,
@@ -308,12 +370,14 @@ class ScoreRow extends StatelessWidget {
     required this.target,
     this.highlight = false,
     this.chip,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final frac = target <= 0 ? 0.0 : (score / target).clamp(0.0, 1.0);
     return Panel(
+      onTap: onTap,
       border: highlight ? C.gold : null,
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: Column(
@@ -393,6 +457,187 @@ String fmtNum(int n) {
     b.write(s[i]);
   }
   return b.toString();
+}
+
+String fmtDuration(int ms) {
+  final totalSec = (ms / 1000).floor();
+  final mins = totalSec ~/ 60;
+  final secs = (totalSec % 60).toString().padLeft(2, '0');
+  return '$mins:$secs';
+}
+
+Future<int?> numberInputDialog(
+  BuildContext context, {
+  required String title,
+  required int initial,
+  int min = 1,
+}) => showDialog<int>(
+  context: context,
+  builder: (_) => _NumberDialog(title: title, initial: initial, min: min),
+);
+
+class _NumberDialog extends StatefulWidget {
+  final String title;
+  final int initial;
+  final int min;
+  const _NumberDialog({
+    required this.title,
+    required this.initial,
+    required this.min,
+  });
+
+  @override
+  State<_NumberDialog> createState() => _NumberDialogState();
+}
+
+class _NumberDialogState extends State<_NumberDialog> {
+  late final TextEditingController _ctrl = TextEditingController(
+    text: '${widget.initial}',
+  )..selection = TextSelection(baseOffset: 0, extentOffset: '${widget.initial}'.length);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final parsed = int.tryParse(_ctrl.text.trim());
+    if (parsed != null && parsed >= widget.min) {
+      Navigator.pop(context, parsed);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: TextField(
+      controller: _ctrl,
+      autofocus: true,
+      keyboardType: TextInputType.number,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      style: display(22),
+      decoration: InputDecoration(
+        hintText: 'Минимум ${widget.min}',
+        hintStyle: body(15, color: C.chalkSoft),
+        enabledBorder: const UnderlineInputBorder(
+          borderSide: BorderSide(color: C.feltLine, width: 2),
+        ),
+        focusedBorder: const UnderlineInputBorder(
+          borderSide: BorderSide(color: C.gold, width: 2),
+        ),
+      ),
+      onSubmitted: (_) => _submit(),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text('Отмена', style: body(15, w: FontWeight.w600)),
+      ),
+      TextButton(
+        onPressed: _submit,
+        child: Text(
+          'Готово',
+          style: body(15, w: FontWeight.w700, color: C.gold),
+        ),
+      ),
+    ],
+  );
+}
+
+Future<void> switchTurnFlow(BuildContext context, {int? targetTeam}) async {
+  final g = app.game;
+  if (g == null || g.finished) return;
+  final teams = app.settings.teams;
+  var next = targetTeam;
+  if (next == null) {
+    if (teams.length == 2) {
+      next = 1 - g.turn;
+    } else {
+      next = await showDialog<int>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Чей сейчас ход?'),
+          contentPadding: const EdgeInsets.fromLTRB(12, 16, 12, 8),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * .5,
+              ),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: teams.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 6),
+                itemBuilder: (_, i) {
+                  final active = i == g.turn;
+                  return Material(
+                    color: active ? C.felt : Colors.transparent,
+                    borderRadius: BorderRadius.circular(12),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => Navigator.pop(ctx, i),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: [
+                            Pawn(C.team(teams[i].color)),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                app.teamName(i),
+                                overflow: TextOverflow.ellipsis,
+                                style: body(16, w: FontWeight.w600),
+                              ),
+                            ),
+                            Text(
+                              '${g.scores[i]}',
+                              style: body(
+                                15,
+                                w: FontWeight.w700,
+                                color: active ? C.gold : C.chalkSoft,
+                              ),
+                            ),
+                            if (active) ...[
+                              const SizedBox(width: 8),
+                              const Icon(Icons.check, color: C.gold, size: 18),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text('Отмена', style: body(15, w: FontWeight.w600)),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+  if (next == null || next == g.turn || !context.mounted) return;
+  if (g.pending != null) {
+    final ok = await confirmDialog(
+      context,
+      title: 'Сменить ход?',
+      text:
+          'Незавершённый ход команды «${app.teamName(g.turn)}» будет отменён, а ход перейдёт команде «${app.teamName(next)}».',
+      yes: 'Сменить ход',
+      danger: true,
+    );
+    if (!ok || !context.mounted) return;
+  }
+  HapticFeedback.selectionClick();
+  app.setTurn(next);
 }
 
 Future<bool> confirmDialog(

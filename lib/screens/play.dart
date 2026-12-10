@@ -27,6 +27,7 @@ class _PlayScreenState extends State<PlayScreen>
 
   late final Turn _turn;
   late final Stopwatch _sw;
+  late final int _baseElapsedMs;
   late int _budgetMs;
   int _lastSavedSecond = -1;
   Timer? _ticker;
@@ -43,7 +44,10 @@ class _PlayScreenState extends State<PlayScreen>
     duration: const Duration(milliseconds: 240),
   );
 
+  bool get _cardsMode => app.settings.isCardsMode;
+  int get _targetCards => app.settings.cards;
   int get _totalMs => app.settings.seconds * 1000;
+  int get _elapsedMs => _baseElapsedMs + _sw.elapsedMilliseconds;
   int get _leftMs => max(0, _budgetMs - _sw.elapsedMilliseconds);
 
   @override
@@ -53,28 +57,48 @@ class _PlayScreenState extends State<PlayScreen>
     final pending = app.game!.pending;
     _sw = widget.stopwatch ?? Stopwatch();
     _turn = pending?.turn ?? Turn();
+    _baseElapsedMs = pending?.elapsedMs ?? 0;
     _budgetMs = pending?.remainingMs ?? _totalMs;
     app.prepareDeck();
-    _current =
-        pending?.current ??
-        (_budgetMs > 0 ? app.draw() : const WordCard('', 'kids'));
-    _phase =
-        pending?.phase == 'last' ||
-            (_budgetMs == 0 &&
-                pending?.current != null &&
-                app.settings.sharedLast)
-        ? _Phase.last
-        : _Phase.play;
-    _paused = pending != null && _phase == _Phase.play;
-    _enter.forward();
-    if (!_paused && _phase == _Phase.play) _sw.start();
-    _checkpoint();
-    if (_budgetMs == 0 && _phase != _Phase.last) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        if (pending?.current != null) app.putBack(_current);
-        _finish();
-      });
+    if (_cardsMode) {
+      final doneAll = _turn.words.length >= _targetCards;
+      _current =
+          pending?.current ??
+          (!doneAll ? app.draw() : const WordCard('', 'kids'));
+      _phase = _Phase.play;
+      _paused = pending != null;
+      _enter.forward();
+      if (!_paused && !doneAll) _sw.start();
+      _checkpoint();
+      if (doneAll) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (pending?.current != null) app.putBack(_current);
+          _finish();
+        });
+      }
+    } else {
+      _current =
+          pending?.current ??
+          (_budgetMs > 0 ? app.draw() : const WordCard('', 'kids'));
+      _phase =
+          pending?.phase == 'last' ||
+              (_budgetMs == 0 &&
+                  pending?.current != null &&
+                  app.settings.sharedLast)
+          ? _Phase.last
+          : _Phase.play;
+      _paused = pending != null && _phase == _Phase.play;
+      _enter.forward();
+      if (!_paused && _phase == _Phase.play) _sw.start();
+      _checkpoint();
+      if (_budgetMs == 0 && _phase != _Phase.last) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (pending?.current != null) app.putBack(_current);
+          _finish();
+        });
+      }
     }
     _ticker = Timer.periodic(
       const Duration(milliseconds: 50),
@@ -106,6 +130,15 @@ class _PlayScreenState extends State<PlayScreen>
 
   void _onTick() {
     if (!mounted || _paused || _phase == _Phase.last || _phase == _Phase.done) {
+      return;
+    }
+    if (_cardsMode) {
+      final sec = _elapsedMs ~/ 1000;
+      if (sec != _lastSavedSecond) {
+        _lastSavedSecond = sec;
+        _checkpoint();
+      }
+      setState(() {});
       return;
     }
     final left = _leftMs;
@@ -143,15 +176,25 @@ class _PlayScreenState extends State<PlayScreen>
 
   void _resolve(bool ok) {
     if (_phase != _Phase.play || _paused) return;
-    if (_leftMs == 0) {
+    if (!_cardsMode && _leftMs == 0) {
       _timeUp();
       return;
     }
     _turn.words.add(TurnWord(_current, ok));
     ok ? Sfx.ok() : Sfx.skip();
+    final cardsDone = _cardsMode && _turn.words.length >= _targetCards;
+    if (cardsDone) {
+      _ticker?.cancel();
+      _sw.stop();
+    }
     _flyOut(ok, () {
       if (_phase == _Phase.anim) {
-        if (_leftMs == 0) {
+        if (cardsDone) {
+          Sfx.end();
+          _finish();
+          return;
+        }
+        if (!_cardsMode && _leftMs == 0) {
           _timeUp();
           return;
         }
@@ -209,7 +252,13 @@ class _PlayScreenState extends State<PlayScreen>
   void _finish() {
     if (_phase == _Phase.done) return;
     _phase = _Phase.done;
-    app.checkpoint(TurnProgress(_turn, null, 0, 'review'));
+    _sw.stop();
+    if (_cardsMode) {
+      _turn.elapsedMs = _elapsedMs;
+    }
+    app.checkpoint(
+      TurnProgress(_turn, null, 0, 'review', elapsedMs: _elapsedMs),
+    );
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => ReviewScreen(turn: _turn)),
     );
@@ -247,8 +296,9 @@ class _PlayScreenState extends State<PlayScreen>
       TurnProgress(
         _turn,
         resolved ? null : _current,
-        _leftMs,
+        _cardsMode ? 0 : _leftMs,
         _phase == _Phase.last ? 'last' : 'play',
+        elapsedMs: _elapsedMs,
       ),
     );
   }
@@ -316,11 +366,17 @@ class _PlayScreenState extends State<PlayScreen>
                         ],
                       ),
                     ),
-                    _TimerRing(
-                      leftMs: _leftMs,
-                      totalMs: _totalMs,
-                      last: isLast,
-                    ),
+                    _cardsMode
+                        ? _StopwatchRing(
+                            elapsedMs: _elapsedMs,
+                            doneCards: _turn.words.length,
+                            totalCards: _targetCards,
+                          )
+                        : _TimerRing(
+                            leftMs: _leftMs,
+                            totalMs: _totalMs,
+                            last: isLast,
+                          ),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
@@ -409,6 +465,9 @@ class _PlayScreenState extends State<PlayScreen>
                         card: _current,
                         paused: _paused,
                         last: isLast,
+                        footer: _cardsMode
+                            ? 'КАРТОЧКА ${min(_turn.words.length + 1, _targetCards)} ИЗ $_targetCards'
+                            : null,
                         up: up,
                         down: down,
                       ),
@@ -509,12 +568,14 @@ class _WordCardView extends StatelessWidget {
   final WordCard card;
   final bool paused;
   final bool last;
+  final String? footer;
   final double up;
   final double down;
   const _WordCardView({
     required this.card,
     required this.paused,
     required this.last,
+    this.footer,
     required this.up,
     required this.down,
   });
@@ -610,9 +671,79 @@ class _WordCardView extends StatelessWidget {
                     color: C.gold,
                   ).copyWith(letterSpacing: 1.6),
                 ),
+              )
+            else if (footer != null)
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: Text(
+                  footer!,
+                  style: body(
+                    11,
+                    w: FontWeight.w600,
+                    color: C.inkSoft,
+                  ).copyWith(letterSpacing: 1.4),
+                ),
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _StopwatchRing extends StatelessWidget {
+  final int elapsedMs;
+  final int doneCards;
+  final int totalCards;
+  const _StopwatchRing({
+    required this.elapsedMs,
+    required this.doneCards,
+    required this.totalCards,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final text = fmtDuration(elapsedMs);
+    final currentIdx = min(doneCards + 1, max(1, totalCards));
+    return SizedBox(
+      width: 78,
+      height: 78,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          CircularProgressIndicator(
+            value: totalCards <= 0
+                ? 0
+                : (doneCards / totalCards).clamp(0.0, 1.0),
+            strokeWidth: 7,
+            strokeCap: StrokeCap.round,
+            backgroundColor: C.feltLine,
+            color: C.gold,
+          ),
+          Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  text,
+                  style: display(text.length > 4 ? 14 : 17, height: 1.05)
+                      .copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '$currentIdx/$totalCards',
+                  style: body(11, w: FontWeight.w600, color: C.chalkSoft)
+                      .copyWith(
+                        height: 1.0,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

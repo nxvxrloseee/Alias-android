@@ -28,6 +28,7 @@ const categories = <Category>[
   Category('actions', 'Действия', Icons.directions_run),
   Category('emotions', 'Чувства и характер', Icons.mood),
   Category('tech', 'Техника и интернет', Icons.devices),
+  Category('coding', 'Программирование', Icons.code),
   Category('science', 'Наука', Icons.science),
   Category('music', 'Музыка', Icons.music_note),
   Category('movies', 'Кино и мультфильмы', Icons.movie),

@@ -101,25 +101,80 @@ class HomeScreen extends StatelessWidget {
                       _CategoriesTile(),
                       const SizedBox(height: 24),
                       if (app.game?.pending != null)
-                        Text(
-                          'Есть сохранённый ход. Время, категории и правила можно изменить после его завершения.',
-                          style: body(13, color: C.gold),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Text(
+                            'Есть сохранённый ход. Режим, время, категории и правила можно изменить после его завершения.',
+                            style: body(13, color: C.gold),
+                          ),
                         ),
-                      const SectionLabel('Время хода'),
-                      ValueStepper(
-                        value: s.seconds,
-                        step: 10,
-                        min: 10,
-
-                        presets: const [30, 60, 90, 120],
-                        format: (v) =>
-                            v < 60 || v % 60 != 0 ? '$v сек' : '${v ~/ 60} мин',
-                        onChanged: (v) {
+                      const SectionLabel('Режим хода'),
+                      ModeSwitch<TurnMode>(
+                        value: s.turnMode,
+                        items: const [
+                          (TurnMode.timed, 'По времени'),
+                          (TurnMode.cards, 'По карточкам'),
+                        ],
+                        onChanged: (mode) {
                           if (app.game?.pending != null) return;
-                          s.seconds = v;
+                          s.turnMode = mode;
                           app.save();
                         },
                       ),
+                      const SizedBox(height: 16),
+                      if (s.isCardsMode) ...[
+                        const SectionLabel('Карточек на ход'),
+                        ValueStepper(
+                          value: s.cards,
+                          step: 1,
+                          min: 1,
+                          presets: const [5, 10, 15],
+                          customLabel: 'Своё',
+                          format: (v) =>
+                              '$v ${plural(v, 'карточка', 'карточки', 'карточек')}',
+                          onChanged: (v) {
+                            if (app.game?.pending != null) return;
+                            s.cards = v;
+                            app.save();
+                          },
+                          onCustom: () async {
+                            if (app.game?.pending != null) return;
+                            final v = await numberInputDialog(
+                              context,
+                              title: 'Карточек на ход',
+                              initial: s.cards,
+                              min: 1,
+                            );
+                            if (v != null) {
+                              s.cards = v;
+                              app.save();
+                            }
+                          },
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            'Время не ограничивает ход и идёт как секундомер.',
+                            style: body(13, color: C.chalkSoft),
+                          ),
+                        ),
+                      ] else ...[
+                        const SectionLabel('Время хода'),
+                        ValueStepper(
+                          value: s.seconds,
+                          step: 10,
+                          min: 10,
+                          presets: const [30, 60, 90, 120],
+                          format: (v) => v < 60 || v % 60 != 0
+                              ? '$v сек'
+                              : '${v ~/ 60} мин',
+                          onChanged: (v) {
+                            if (app.game?.pending != null) return;
+                            s.seconds = v;
+                            app.save();
+                          },
+                        ),
+                      ],
                       const SizedBox(height: 24),
                       const SectionLabel('Играем до'),
                       ValueStepper(
@@ -159,7 +214,9 @@ class HomeScreen extends StatelessWidget {
                       const SizedBox(height: 8),
                       SwitchRow(
                         title: 'Общее последнее слово',
-                        subtitle: 'Когда время вышло, слово может угадать любая команда',
+                        subtitle: s.isCardsMode
+                            ? 'Используется только в режиме по времени'
+                            : 'Когда время вышло, слово может угадать любая команда',
                         value: s.sharedLast,
                         onChanged: (v) {
                           if (app.game?.pending != null) return;
